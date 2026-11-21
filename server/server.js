@@ -6,28 +6,27 @@ const { store, id, seedIfEmpty } = require('./utils/store');
 const { seedMemory } = require('./seed');
 
 const app = express();
-// CORS must allow the Vercel front-end. On Vercel the client and /api share a
-// host, but browsers still send an `Origin` header on POST/PUT requests, so a
-// strict allowlist breaks login with a generic 500. Allow same-origin, local
-// dev, explicitly configured CLIENT_URL entries, and Vercel preview/prod
-// domains.
-const allowedOrigins = (process.env.CLIENT_URL || 'http://localhost:3000,http://127.0.0.1:3000')
+// CORS must allow the Vercel front-end. Browsers send an `Origin` header on
+// POST/PUT requests even when the client and /api share a host, so a strict
+// allowlist is required. Allow ONLY exact matches from CLIENT_URL (plus
+// localhost in dev). No wildcard and no loose `.vercel.app` catch-all.
+const allowedOrigins = (process.env.CLIENT_URL || 'http://localhost:3000')
   .split(',')
-  .map((o) => o.trim());
+  .map((o) => o.trim().replace(/\/$/, ''));
+// Localhost origins are a local-dev convenience only; never allow them in
+// production, even if CLIENT_URL accidentally includes them.
+if (process.env.NODE_ENV !== 'production') {
+  allowedOrigins.push('http://127.0.0.1:3000', 'http://localhost:3000');
+}
 app.use((req, res, next) => {
   const origin = req.headers.origin;
+  // No Origin header (curl, same-origin GET, server-to-server) — allow through.
   if (!origin) return next();
-  let allowed = process.env.NODE_ENV !== 'production' || allowedOrigins.includes(origin);
-  if (!allowed) {
-    try {
-      const u = new URL(origin);
-      const host = (req.headers.host || '').split(':')[0];
-      allowed = u.hostname === host || u.hostname.endsWith('.vercel.app');
-    } catch { /* malformed Origin — leave disallowed */ }
-  }
+  const allowed = allowedOrigins.includes(origin);
   if (allowed) {
     res.setHeader('Access-Control-Allow-Origin', origin);
     res.setHeader('Vary', 'Origin');
+    res.setHeader('Access-Control-Allow-Credentials', 'true');
     res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
     res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
   }

@@ -21,13 +21,16 @@ export default function GoogleButton({ label = 'Continue with Google' }) {
       const u = await loginWithGoogle();
       if (u) {
         navigate(u.role === 'admin' ? '/admin' : '/dashboard');
-        setBusy(false);
       }
-      // u === null means a redirect is in progress; keep the button busy
-      // until the browser leaves the page and comes back with the result.
     } catch (e) {
-      console.warn('[SkillSwap] Google sign-in failed:', e?.code || '', e);
-      setErr(friendlyAuthError(e));
+      // popup-closed-by-user / cancelled-popup-request are expected when the
+      // user dismisses the Google window — reset silently, no error shown.
+      const code = e?.code || '';
+      if (code !== 'auth/popup-closed-by-user' && code !== 'auth/cancelled-popup-request') {
+        console.warn('[SkillSwap] Google sign-in failed:', code || '', e);
+        setErr(friendlyAuthError(e));
+      }
+    } finally {
       setBusy(false);
     }
   }

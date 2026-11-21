@@ -3,9 +3,6 @@ import {
   getAuth,
   GoogleAuthProvider,
   signInWithPopup,
-  signInWithRedirect,
-  getRedirectResult,
-  onAuthStateChanged,
 } from 'firebase/auth';
 
 // Web config from Firebase Console → Project settings → General → Your apps.
@@ -31,86 +28,32 @@ if (isFirebaseConfigured) {
 const googleProvider = new GoogleAuthProvider();
 googleProvider.setCustomParameters({ prompt: 'select_account' });
 
-function isNetworkError(e) {
-  return e?.code === 'auth/network-request-failed';
-}
-
-function isPopupProblem(e) {
-  return (
-    e?.code === 'auth/popup-blocked' ||
-    e?.code === 'auth/popup-closed-by-user' ||
-    e?.code === 'auth/cancelled-popup-request'
-  );
-}
-
-// Google sign-in: popup first, then a full-page redirect fallback.
-// Strict browser privacy settings block the popup (auth/popup-blocked) or
-// kill it (network failure / closed early). A redirect uses a different
-// browser channel and usually succeeds where the popup cannot. Returns
-// { idToken } on success, or { redirecting: true } when the browser is
-// navigating away and the result will arrive on return via getRedirectResult
-// or the onAuthStateChanged fallback (see AuthContext).
+// Google sign-in — POPUP flow only.
+//
+// signInWithPopup opens a popup window and is invoked synchronously inside the
+// button's onClick handler (no await precedes it), so the browser treats it as
+// a user-gesture popup and does not block it.
+//
+// This is the ONLY path on purpose. Firebase's redirect flow
+// (signInWithRedirect + getRedirectResult) silently fails on Vercel: it relies
+// on a cross-origin iframe to authDomain (firebaseapp.com) that Chrome M115+,
+// Firefox 109+ and Safari 16.1+ block via third-party storage partitioning, so
+// getRedirectResult() returns null after a *successful* Google sign-in and the
+// user is stranded on /login. Popup does not use that iframe.
+//
+// Returns { idToken } on success. Errors (auth/popup-blocked, closed by user,
+// cancelled, network) propagate to the caller (AuthContext) for classification.
 export async function signInWithGoogle() {
   if (!isFirebaseConfigured) {
     throw new Error(
       'Google sign-in is not configured (missing VITE_FIREBASE_* keys). Email/password still works.'
     );
   }
-  try {
-    const cred = await signInWithPopup(auth, googleProvider);
-    return { idToken: await cred.user.getIdToken() };
-  } catch (e) {
-    // auth/network-request-failed and blocked/closed popups are common with
-    // strict browser privacy settings. A full-page redirect uses a different
-    // browser channel and usually succeeds where the popup cannot.
-    if (isNetworkError(e) || isPopupProblem(e)) {
-      try {
-        // Remember that we left the page so that, on return, the app knows to
-        // restore the app session even if getRedirectResult() comes back null.
-        sessionStorage.setItem('skillswap_google_redirect', '1');
-        await signInWithRedirect(auth, googleProvider);
-        return { redirecting: true };
-      } catch {
-        sessionStorage.removeItem('skillswap_google_redirect');
-        throw e; // surface the original popup error if redirect won't start
-      }
-    }
-
-    throw e;
-  }
-}
-
-// Call once on app start to finish a sign-in that used the redirect fallback.
-export async function resumeGoogleSignIn() {
-  if (!isFirebaseConfigured) return null;
-  try {
-    const result = await getRedirectResult(auth);
-    return result ? await result.user.getIdToken() : null;
-  } catch (e) {
-    // getRedirectResult() can throw (e.g. auth/redirect-cancelled-by-user or a
-    // storage error). Don't swallow it silently — the auth-state fallback in
-    // AuthContext still restores the session, but the reason should be visible.
-    console.warn('[SkillSwap] getRedirectResult failed:', e?.code || '', e);
-    return null;
-  }
-}
-
-// True when we navigated away for a redirect-based Google sign-in and this is
-// the page load that came back from Google.
-export function isReturningFromGoogleRedirect() {
-  return sessionStorage.getItem('skillswap_google_redirect') === '1';
-}
-
-export function clearGoogleRedirectFlag() {
-  sessionStorage.removeItem('skillswap_google_redirect');
-}
-
-// Fires when Firebase restores/creates a user (including the redirect user
-// restored from persistence). Used as a fallback when getRedirectResult() does
-// not hand back a result. Returns an unsubscribe function.
-export function onFirebaseAuthChanged(cb) {
-  if (!isFirebaseConfigured) return () => {};
-  return onAuthStateChanged(auth, cb);
+  // Never fall back to signInWithRedirect — it silently fails on Vercel
+  // (see note above). Any popup error propagates to the caller for
+  // classification (popup-blocked, closed-by-user, cancelled, network).
+  const cred = await signInWithPopup(auth, googleProvider);
+  return { idToken: await cred.user.getIdToken() };
 }
 
 // Translate Firebase / Axios errors into messages a student can act on.
@@ -126,10 +69,12 @@ export function friendlyAuthError(e) {
     return "Firebase Unauthorized Domain: add this site's domain in Firebase Console → Authentication → Settings → Authorized domains.";
   }
   if (code === 'auth/popup-blocked') {
-    return 'The sign-in popup was blocked by your browser. Click the popup-blocker icon in the address bar and allow popups for this site, then try again.';
+    return 'Popup was blocked. Please allow popups for this site and try again.';
   }
   if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
-    return 'The sign-in popup was closed before completing. Please try again.';
+    // Handled by the caller (AuthContext) as a silent no-op; return empty so
+    // nothing is rendered even if it ever surfaces here.
+    return '';
   }
   if (code === 'auth/configuration-not-found' || code === 'auth/invalid-api-key' || code === 'auth/argument-error') {
     return 'Firebase is not configured correctly. Check VITE_FIREBASE_* in client/.env and restart the dev server.';
