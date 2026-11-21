@@ -48,16 +48,45 @@ export function AuthProvider({ children }) {
 
   useEffect(() => {
     let cancelled = false;
+    let done = false;
     let unsubscribe = () => {};
     const returningFromRedirect = isReturningFromGoogleRedirect();
 
+    async function complete(u) {
+      if (done || cancelled) return;
+      done = true;
+      unsubscribe();
+      try {
+        const idToken = await u.getIdToken ? await u.getIdToken() : u;
+        const appUser = await exchangeFirebaseToken(idToken);
+        if (!cancelled) finishGoogleSignIn(appUser);
+      } catch (e) {
+        clearGoogleRedirectFlag();
+        sessionStorage.setItem('skillswap_auth_error', friendlyAuthError(e));
+      }
+    }
+
+    // Subscribe to onAuthStateChanged FIRST. Firebase's docs state that after
+    // signInWithRedirect the auth-state observer waits until getRedirectResult
+    // resolves before triggering — so subscribing AFTER awaiting
+    // getRedirectResult() means we miss the restored-user event entirely and
+    // the app sits on /login. Subscribing up front catches the user whenever
+    // Firebase restores it (getRedirectResult returns null, but the signed-in
+    // user IS in persistence). Only arm this on a redirect return so normal
+    // page loads (already signed in via localStorage token) are unaffected.
+    if (returningFromRedirect && !cancelled) {
+      unsubscribe = onFirebaseAuthChanged(async (fbUser) => {
+        if (!fbUser || cancelled) return;
+        await complete(fbUser);
+      });
+    }
+
     (async () => {
-      // 1. Normal redirect path: getRedirectResult() hands back the credential.
+      // Primary path: getRedirectResult() hands back the credential directly.
       try {
         const idToken = await resumeGoogleSignIn();
-        if (idToken) {
-          const u = await exchangeFirebaseToken(idToken);
-          if (!cancelled) finishGoogleSignIn(u);
+        if (idToken && !done && !cancelled) {
+          await complete(idToken);
           return;
         }
       } catch (e) {
@@ -65,30 +94,12 @@ export function AuthProvider({ children }) {
         sessionStorage.setItem('skillswap_auth_error', friendlyAuthError(e));
       }
 
-      // 2. Fallback: getRedirectResult() sometimes returns null (or throws)
-      // even though Firebase restored the signed-in Google user from
-      // persistence. onAuthStateChanged fires reliably in that case — without
-      // it the app just sat on /login after a successful redirect sign-in.
-      if (returningFromRedirect && !cancelled) {
-        unsubscribe = onFirebaseAuthChanged(async (fbUser) => {
-          if (!fbUser || cancelled) return;
-          unsubscribe();
-          try {
-            const idToken = await fbUser.getIdToken();
-            const u = await exchangeFirebaseToken(idToken);
-            if (!cancelled) finishGoogleSignIn(u);
-          } catch (e) {
-            clearGoogleRedirectFlag();
-            sessionStorage.setItem('skillswap_auth_error', friendlyAuthError(e));
-          }
-        });
-      }
-
       await fetchMe();
     })();
 
     return () => {
       cancelled = true;
+      done = true;
       unsubscribe();
     };
   }, []);
