@@ -3,6 +3,9 @@ import {
   getAuth,
   GoogleAuthProvider,
   signInWithPopup,
+  signInWithRedirect,
+  getRedirectResult,
+  onAuthStateChanged,
 } from 'firebase/auth';
 
 // Web config from Firebase Console → Project settings → General → Your apps.
@@ -28,11 +31,25 @@ if (isFirebaseConfigured) {
 const googleProvider = new GoogleAuthProvider();
 googleProvider.setCustomParameters({ prompt: 'select_account' });
 
-// POPUP-ONLY Google sign-in (matches the working E:\work\skillswap reference).
-// The popup returns the credential directly to this page — no redirect
-// round-trip, no getRedirectResult state to restore, no loop back to /login.
-// If the popup is blocked or closed, we surface a clear error instead of
-// navigating away and getting stuck.
+function isNetworkError(e) {
+  return e?.code === 'auth/network-request-failed';
+}
+
+function isPopupProblem(e) {
+  return (
+    e?.code === 'auth/popup-blocked' ||
+    e?.code === 'auth/popup-closed-by-user' ||
+    e?.code === 'auth/cancelled-popup-request'
+  );
+}
+
+// Google sign-in: popup first, then a full-page redirect fallback.
+// Strict browser privacy settings block the popup (auth/popup-blocked) or
+// kill it (network failure / closed early). A redirect uses a different
+// browser channel and usually succeeds where the popup cannot. Returns
+// { idToken } on success, or { redirecting: true } when the browser is
+// navigating away and the result will arrive on return via getRedirectResult
+// or the onAuthStateChanged fallback (see AuthContext).
 export async function signInWithGoogle() {
   if (!isFirebaseConfigured) {
     throw new Error(
@@ -43,9 +60,57 @@ export async function signInWithGoogle() {
     const cred = await signInWithPopup(auth, googleProvider);
     return { idToken: await cred.user.getIdToken() };
   } catch (e) {
-    // Re-throw; the UI translates the error code into a friendly message.
+    // auth/network-request-failed and blocked/closed popups are common with
+    // strict browser privacy settings. A full-page redirect uses a different
+    // browser channel and usually succeeds where the popup cannot.
+    if (isNetworkError(e) || isPopupProblem(e)) {
+      try {
+        // Remember that we left the page so that, on return, the app knows to
+        // restore the app session even if getRedirectResult() comes back null.
+        sessionStorage.setItem('skillswap_google_redirect', '1');
+        await signInWithRedirect(auth, googleProvider);
+        return { redirecting: true };
+      } catch {
+        sessionStorage.removeItem('skillswap_google_redirect');
+        throw e; // surface the original popup error if redirect won't start
+      }
+    }
+
     throw e;
   }
+}
+
+// Call once on app start to finish a sign-in that used the redirect fallback.
+export async function resumeGoogleSignIn() {
+  if (!isFirebaseConfigured) return null;
+  try {
+    const result = await getRedirectResult(auth);
+    return result ? await result.user.getIdToken() : null;
+  } catch (e) {
+    // getRedirectResult() can throw (e.g. auth/redirect-cancelled-by-user or a
+    // storage error). Don't swallow it silently — the auth-state fallback in
+    // AuthContext still restores the session, but the reason should be visible.
+    console.warn('[SkillSwap] getRedirectResult failed:', e?.code || '', e);
+    return null;
+  }
+}
+
+// True when we navigated away for a redirect-based Google sign-in and this is
+// the page load that came back from Google.
+export function isReturningFromGoogleRedirect() {
+  return sessionStorage.getItem('skillswap_google_redirect') === '1';
+}
+
+export function clearGoogleRedirectFlag() {
+  sessionStorage.removeItem('skillswap_google_redirect');
+}
+
+// Fires when Firebase restores/creates a user (including the redirect user
+// restored from persistence). Used as a fallback when getRedirectResult() does
+// not hand back a result. Returns an unsubscribe function.
+export function onFirebaseAuthChanged(cb) {
+  if (!isFirebaseConfigured) return () => {};
+  return onAuthStateChanged(auth, cb);
 }
 
 // Translate Firebase / Axios errors into messages a student can act on.
