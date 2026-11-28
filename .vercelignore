@@ -11,3 +11,10 @@ node_modules
 client/dist
 .vercel
 *.log
+
+# Firebase service account JSON and lab artifacts
+*serviceAccount*.json
+*service-account*.json
+*firebase-adminsdk*.json
+*firebase-admin-sdk*.json
+lab_report_6/

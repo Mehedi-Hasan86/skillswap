@@ -31,3 +31,10 @@ Thumbs.db
 *.pem
 .vercel
 .env*
+
+# Firebase service account / credential JSON and lab artifacts
+*serviceAccount*.json
+*service-account*.json
+*firebase-adminsdk*.json
+*firebase-admin-sdk*.json
+lab_report_6/
