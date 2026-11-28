@@ -55,6 +55,9 @@ export default function Login() {
         <div className="my-4 flex items-center gap-3 text-xs text-ink-3">
           <span className="h-px flex-1 bg-hairline" /> or <span className="h-px flex-1 bg-hairline" />
         </div>
+        <p className="text-center text-xs text-ink-3 mb-2">
+          💡 First time with Google? Allow popups for this site, then click the button below.
+        </p>
         <GoogleButton label="Sign in with Google" />
         <div className="mt-4 grid grid-cols-2 gap-2 text-xs">
           <button onClick={() => fill('admin@skillswap.local', 'admin123')} className="rounded-lg border border-hairline bg-surface px-3 py-2.5 text-left transition hover:bg-raised">
