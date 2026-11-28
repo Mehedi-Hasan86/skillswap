@@ -1,5 +1,12 @@
 const express = require('express');
-require('dotenv').config();
+const path = require('path');
+// Load server/.env relative to THIS file, not the process working directory.
+// `npm start` at the repo root runs `node server/server.js`, and the default
+// dotenv lookup would then miss server/.env entirely — leaving MongoDB,
+// JWT_SECRET and Firebase Admin unconfigured and the server on port 5001
+// instead of the 5000 the Vite proxy targets. That breaks every login path,
+// including Google sign-in (POST /api/auth/google returns 503).
+require('dotenv').config({ path: path.join(__dirname, '.env') });
 
 const { connectDB, dbConnected } = require('./config/db');
 const { store, id, seedIfEmpty } = require('./utils/store');
