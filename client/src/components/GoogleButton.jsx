@@ -1,38 +1,49 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
-import { isFirebaseConfigured, friendlyAuthError } from '../lib/firebase';
+import { isFirebaseConfigured, friendlyAuthError, triggerGooglePopup } from '../lib/firebase';
 
 export default function GoogleButton({ label = 'Continue with Google' }) {
-  const { loginWithGoogle } = useAuth();
+  const { loginWithGoogleCredential } = useAuth();
   const navigate = useNavigate();
-  // An error from a redirect-based sign-in is stashed before navigation.
-  const [err, setErr] = useState(() => {
-    const pending = sessionStorage.getItem('skillswap_auth_error');
-    if (pending) sessionStorage.removeItem('skillswap_auth_error');
-    return pending || '';
-  });
+  const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
 
-  async function go() {
+  function go() {
     setErr('');
-    setBusy(true);
+
+    // CRITICAL: Call triggerGooglePopup() synchronously in the direct call stack
+    // of the user's click event. Do NOT await anything, do NOT call setState
+    // before this line, otherwise modern browsers (Chrome/Safari) detect that
+    // window.open was not triggered by a direct user gesture and block the popup.
+    let popupPromise;
     try {
-      const u = await loginWithGoogle();
-      if (u) {
-        navigate(u.role === 'admin' ? '/admin' : '/dashboard');
-      }
+      popupPromise = triggerGooglePopup();
     } catch (e) {
-      // popup-closed-by-user / cancelled-popup-request are expected when the
-      // user dismisses the Google window — reset silently, no error shown.
-      const code = e?.code || '';
-      if (code !== 'auth/popup-closed-by-user' && code !== 'auth/cancelled-popup-request') {
-        console.warn('[SkillSwap] Google sign-in failed:', code || '', e);
-        setErr(friendlyAuthError(e));
-      }
-    } finally {
-      setBusy(false);
+      setErr(friendlyAuthError(e));
+      return;
     }
+
+    // Now that the popup is opened, we can safely set busy state
+    setBusy(true);
+
+    popupPromise
+      .then((cred) => loginWithGoogleCredential(cred))
+      .then((u) => {
+        if (u) {
+          navigate(u.role === 'admin' ? '/admin' : '/dashboard');
+        }
+      })
+      .catch((e) => {
+        const code = e?.code || '';
+        if (code !== 'auth/popup-closed-by-user' && code !== 'auth/cancelled-popup-request') {
+          console.warn('[SkillSwap] Google sign-in failed:', code || '', e);
+          setErr(friendlyAuthError(e));
+        }
+      })
+      .finally(() => {
+        setBusy(false);
+      });
   }
 
   return (

@@ -28,34 +28,29 @@ if (isFirebaseConfigured) {
 const googleProvider = new GoogleAuthProvider();
 googleProvider.setCustomParameters({ prompt: 'select_account' });
 
-// Google sign-in — POPUP flow only.
+// Google sign-in — POPUP flow.
 //
-// signInWithPopup MUST be called synchronously inside the button's onClick
-// handler (no await before it) so the browser treats it as a user-gesture
-// popup and does not block it. We return the Promise directly; the caller
-// awaits it after the synchronous call.
+// To prevent the browser's popup blocker from triggering, signInWithPopup
+// MUST be invoked synchronously inside the click handler (before any awaits
+// or React state setters that queue microtasks).
 //
-// This is the ONLY path on purpose. Firebase's redirect flow
-// (signInWithRedirect + getRedirectResult) silently fails on Vercel: it relies
-// on a cross-origin iframe to authDomain (firebaseapp.com) that Chrome M115+,
-// Firefox 109+ and Safari 16.1+ block via third-party storage partitioning, so
-// getRedirectResult() returns null after a *successful* Google sign-in and the
-// user is stranded on /login. Popup does not use that iframe.
-//
-// Returns Promise<{ idToken }> on success. Errors (auth/popup-blocked, closed
-// by user, cancelled, network) propagate to the caller for classification.
-export function signInWithGoogle() {
+// We expose both the raw auth/provider so components can trigger the popup
+// immediately, and a helper function.
+export { auth, googleProvider };
+
+export function triggerGooglePopup() {
   if (!isFirebaseConfigured) {
     return Promise.reject(new Error(
       'Google sign-in is not configured (missing VITE_FIREBASE_* keys). Email/password still works.'
     ));
   }
-  // Never fall back to signInWithRedirect — it silently fails on Vercel
-  // (see note above). Any popup error propagates to the caller for
-  // classification (popup-blocked, closed-by-user, cancelled, network).
-  // Called SYNCHRONOUSLY (no await) to preserve user-gesture popup permission.
-  const credPromise = signInWithPopup(auth, googleProvider);
-  return credPromise.then(cred => cred.user.getIdToken()).then(idToken => ({ idToken }));
+  return signInWithPopup(auth, googleProvider);
+}
+
+export function signInWithGoogle() {
+  return triggerGooglePopup()
+    .then((cred) => cred.user.getIdToken())
+    .then((idToken) => ({ idToken }));
 }
 
 // Translate Firebase / Axios errors into messages a student can act on.

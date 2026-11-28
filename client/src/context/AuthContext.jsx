@@ -45,11 +45,15 @@ export function AuthProvider({ children }) {
   }, []);
 
   // Google sign-in: Firebase popup → ID token → our backend verifies it with
-  // Firebase Admin and returns the SkillSwap JWT. Popup-only (no redirect):
-  // Firebase's redirect flow silently fails on Vercel because browsers block
-  // the cross-origin auth iframe (third-party storage partitioning), so
-  // getRedirectResult() returns null and the user is stranded on /login.
-  // Popup avoids that iframe entirely.
+  // Firebase Admin and returns the SkillSwap JWT.
+  async function loginWithGoogleCredential(userCredential) {
+    const idToken = await userCredential.user.getIdToken();
+    const { data } = await api.post('/auth/google', { idToken });
+    localStorage.setItem('skillswap_token', data.token);
+    setUser(data.user);
+    return data.user;
+  }
+
   async function loginWithGoogle() {
     const { idToken } = await signInWithGoogle();
     const { data } = await api.post('/auth/google', { idToken });
@@ -73,7 +77,7 @@ export function AuthProvider({ children }) {
   }
 
   return (
-    <AuthContext.Provider value={{ user, loading, login, register, loginWithGoogle, logout, refresh, setUser }}>
+    <AuthContext.Provider value={{ user, loading, login, register, loginWithGoogle, loginWithGoogleCredential, logout, refresh, setUser }}>
       {children}
     </AuthContext.Provider>
   );
