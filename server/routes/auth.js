@@ -4,7 +4,7 @@ const { dbConnected } = require('../config/db');
 const User = require('../models/User');
 const { store, id, safeUser, seedIfEmpty } = require('../utils/store');
 const { signToken, authRequired } = require('../middleware/auth');
-const { verifyIdToken } = require('../config/firebase');
+const { verifyIdToken, isFirebaseConfigured, getInitError } = require('../config/firebase');
 
 const router = express.Router();
 seedIfEmpty();
@@ -100,6 +100,23 @@ router.post('/login', async (req, res) => {
   }
 });
 
+// GET /api/auth/google/status — deployment diagnostics.
+// Returns booleans only; NEVER echo env values or secrets.
+router.get('/google/status', (req, res) => {
+  const hasProjectId = !!String(process.env.FIREBASE_PROJECT_ID || '').trim();
+  const hasClientEmail = !!String(process.env.FIREBASE_CLIENT_EMAIL || '').trim();
+  const hasPrivateKey = !!String(process.env.FIREBASE_PRIVATE_KEY || '').trim();
+  res.json({
+    firebaseAdminConfigured: isFirebaseConfigured(),
+    initError: getInitError()?.message || null,
+    hasProjectId,
+    hasClientEmail,
+    hasPrivateKey,
+    hasJwtSecret: !!process.env.JWT_SECRET,
+    dbConnected: dbConnected(),
+  });
+});
+
 // POST /api/auth/google { idToken } — Firebase Google Sign-In.
 // Verifies the Firebase ID token, then finds-or-creates the SkillSwap
 // user and returns our own JWT (used for all /api calls).
@@ -168,6 +185,7 @@ router.post('/google', async (req, res) => {
     }
     return res.json({ token: signToken(user), user: safeUser(user) });
   } catch (e) {
+    console.error('[auth/google] unexpected error:', e);
     return res.status(500).json({ error: 'Google sign-in failed' });
   }
 });

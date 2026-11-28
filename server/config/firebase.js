@@ -4,13 +4,29 @@
 let admin = null;
 let initError = null;
 
+// Env values are often wrapped in quotes or contain literal \n escapes
+// (Vercel UI, docker-compose, shell exports). Normalize before handing the
+// private key to firebase-admin so a valid key isn't rejected.
+function normalizeKey(value) {
+  if (!value) return '';
+  let v = String(value).trim();
+  if ((v.startsWith('"') && v.endsWith('"')) || (v.startsWith("'") && v.endsWith("'"))) {
+    v = v.slice(1, -1).trim();
+  }
+  return v.replace(/\\n/g, '\n');
+}
+
+function getInitError() {
+  return initError;
+}
+
 function getAdmin() {
   if (admin) return admin;
   if (initError) return null;
 
-  const projectId = process.env.FIREBASE_PROJECT_ID;
-  const clientEmail = process.env.FIREBASE_CLIENT_EMAIL;
-  let privateKey = process.env.FIREBASE_PRIVATE_KEY;
+  const projectId = String(process.env.FIREBASE_PROJECT_ID || '').trim();
+  const clientEmail = String(process.env.FIREBASE_CLIENT_EMAIL || '').trim();
+  const privateKey = normalizeKey(process.env.FIREBASE_PRIVATE_KEY);
 
   if (!projectId || !clientEmail || !privateKey) {
     initError = new Error(
@@ -20,9 +36,6 @@ function getAdmin() {
   }
 
   try {
-    // Render/compose envs often escape newlines as \n — restore them.
-    privateKey = privateKey.replace(/\\n/g, '\n').trim();
-
     // Use the modular `firebase-admin/app` entry point — it works on both
     // v13 and v14. Pinning v13 avoids jwks-rsa's ESM-only `jose` dependency,
     // which breaks token verification on Vercel's Node runtime.
@@ -57,4 +70,4 @@ async function verifyIdToken(idToken) {
   return auth.verifyIdToken(idToken);
 }
 
-module.exports = { getAdmin, isFirebaseConfigured, verifyIdToken };
+module.exports = { getAdmin, getInitError, isFirebaseConfigured, verifyIdToken };
