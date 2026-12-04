@@ -17,7 +17,7 @@ export default function Landing() {
               <SwapMark className="h-4 w-4" />
               Peer-to-peer learning — no money, just knowledge
             </p>
-            <h1 className="font-display mt-6 text-5xl font-medium leading-[1.05] tracking-tight text-ink lg:text-6xl">
+            <h1 className="font-display mt-6 text-5xl font-normal leading-[1.1] tracking-normal text-ink lg:text-6xl">
               I know <span className="text-accent">X</span>, you know{' '}
               <span className="text-accent">Y</span>.
               <br />
